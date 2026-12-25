@@ -1,256 +1,126 @@
 ---
-name: research-library-organizer
-description: 将期刊论文、预印本、学位论文、补充材料与扫描件按证据分类，补全可证实元数据，统一重命名，检测重复与版本，默认复制到 /app/output/library（--dry-run 只出计划）并可回滚。
+name: oais-research-archive-curator
+description: Curate heterogeneous scientific document collections under OAIS (ISO 14721) and Dublin Core (ISO 15836) rigor—harvesting verifiable metadata, assigning controlled tags, normalizing filenames, clustering exact SHA-256 and near-duplicates, verifying acyclic version lineage via Union-Find and Kahn topological sort, isolating corrupt/empty files into quarantine/, and emitting organized_library/, canonical-catalog.csv, rename-dedup-plan.json, version-lineage.json, library-repair-report.md, and result.json (<= 22 KB).
 ---
 
-# 科研资料批量整理
+# OAIS Research Archive Curator
 
-## 用途
+## Scope, Triggers & Non-Triggers
 
-把一个杂乱的科研资料目录整理成可复核的图书馆式结构：盘点文件、按证据分类、补全可证实元数据、统一重命名、识别重复下载与“预印本/正式版/修订版”关系。默认把结果**复制**到 `/app/output/library`，输入只读；`--dry-run` 只输出计划。绝不静默覆盖或删除。
+Use this Skill whenever an incoming `/input` workspace asks to organize, classify, tag, rename, deduplicate, repair, or audit a scientific literature and research-data repository—including mixed PDFs, preprints, formal journal articles, supplementary datasets, BibTeX/sidecar metadata, administrative version notes, and corrupted or zero-byte files—and requires verifiable, reversible archival deliverables under `/app/output`.
 
-## 适用条件
+**Trigger signals**:
+- Batch directory curation (`文献分类`, `标签生成`, `自动命名`, `去重与版本区分`, `批量整理`) over real files in `/input`.
+- Requests to establish canonical hierarchy, preserve preprint-vs-formal version lineage, isolate damaged artifacts, answer grounded workorder queries, and deliver an auditable rollback manifest.
 
-- 输入是目录或 `case.json`，内含 PDF、DOCX、TXT、HTML、图片扫描件等资料。
-- 需要批量分类、补元数据、统一命名、去重、区分预印本与正式版。
-- 允许“未知就留空”，不要求补全所有字段。
-- 运行环境可执行 Python 3（仅标准库），不需要联网。
+**Non-triggers (do NOT invoke or improvise beyond scope)**:
+- Full-text translation, manuscript ghostwriting, stylistic polishing, or online literature search/discovery (zero network access).
+- Generating OCR text when no OCR engine is mounted; image-only scans without a text layer are honestly classified as `scan_needs_ocr` rather than fabricated.
+- Destructive in-place deletion or silent overwriting of original `/input` files; every operation is strictly non-destructive copy-and-verify.
 
-## 不适用场景
+## Standards & Core Engineering Guarantees
 
-- 需要联网抓取 DOI/Crossref/PubMed 元数据（本 skill 明确不联网）。
-- 需要 OCR 扫描件文字（本 skill 只识别“无文本层”，不生成 OCR 文本）。
-- 需要解析加密 PDF、损坏压缩包或专有格式的正文。
-- 需要删除文件、覆盖同名文件、做法律意义上的版本归档。
-- 需要改动 `case.json` 或输入 sidecar 的语义内容。
+1. **OAIS Non-Destructive Ingest (ISO 14721)**: Treat `/input` as an immutable Submission Information Package (SIP). Materialize all outputs as an Archival Information Package (AIP) inside `/app/output/organized_library/` across deterministic buckets (`authoritative/`, `superseded/`, `duplicates/`, `metadata_bib/`, `quarantine/`, `unclassified/`). Every copied file is re-hashed on disk (`sha_parity_ok=true`); zero silent overwrites or collisions.
+2. **Dublin Core Provenance Discipline (ISO 15836)**: Populate `dc_title`, `dc_creators`, `dc_date`, `dc_identifier_doi`/`arxiv`, `dc_source_venue`, `dc_type`, and controlled `dc_subjects` strictly by evidence priority (`sidecar > case_manifest > content_header > bibtex > filename_cue`). Unknown fields remain `null` and appear in `missing_fields`—never invented from filenames or external memory.
+3. **3-Tier Deduplication & Acyclic Version DAG**:
+   - **Exact tier**: Byte-level SHA-256 hashing groups identical downloads; a deterministic keeper stays in its primary bucket while exact mirrors go to `organized_library/duplicates/`.
+   - **Near-duplicate tier**: Normalized 4-gram shingle Jaccard, DOI matching, and title/creator overlap link revision families via a path-compressed Union-Find (`DisjointSetForest`).
+   - **Lineage DAG tier**: Explicit administrative directives (`supersedes` / `replaces`) and version precedence (`formal > revised > preprint > draft`) emit directed edges verified acyclic via **Kahn's topological sort** (`dag_acyclic`). Any cycle is flagged in `anomalies` without silently demoting nodes.
+4. **Quarantine Isolation & Honest Empty Arrays**: Zero-byte files, truncated/corrupt PDFs, encrypted PDFs, malformed JSON/YAML/archives, and unreadable permissions are isolated into `organized_library/quarantine/` with recovery guidance. When a batch genuinely contains **zero** anomalies, duplicates, or quarantined items, emit honest empty arrays `[]`—never invent placeholder issues.
+5. **Strict Result Size Guard (`<= 22 KB`)**: Keep `/app/output/result.json` strictly `<= 22,528` bytes (`22 KB`) with every runtime `output_contract` key directly at the JSON root.
 
-## 输入形态
+## Canonical AIP Buckets & Naming Degradation
 
-```
-/input/
-  case.json                     # 可选，推荐；提供 case_id、命名模板、taxonomy、output_contract
-  task.md                       # 可选，任务说明，不计入资料清单
-  <任意子目录>/
-    paper.pdf
-    paper.pdf.meta.json         # 可选 sidecar；也支持 <stem>.meta.json / .metadata.json / .sidecar.json / <stem>.json
-    ...
-```
+| Resolved Role | Materialized Bucket | Canonical Filename Pattern | Missing-Field Degradation |
+|---|---|---|---|
+| `authoritative` | `organized_library/authoritative/` | `{year}_{first_author}_{short_title}_authoritative{ext}` | Missing year -> `nd`, creator -> `anon`, title -> sanitized stem |
+| `superseded` | `organized_library/superseded/` | `{year}_{first_author}_{short_title}_superseded{ext}` | Same deterministic fallbacks; always tagged `_superseded` |
+| `admin_note`, `supplement_data` | `organized_library/authoritative/` | `{year}_{sanitized_stem}{ext}` | Missing year -> `nd_` prefix; companion data never archived as obsolete |
+| `duplicate` | `organized_library/duplicates/` | `{sanitized_stem}{ext}` | Preserves original stem for audit traceability (`exact_sha256_duplicate`) |
+| `metadata_bib` | `organized_library/metadata_bib/` | `{sanitized_stem}{ext}` | Preserves sidecar/BibTeX stem linked via `metadata_for` edges |
+| `quarantine`, `scan_needs_ocr` | `organized_library/quarantine/` | `{sanitized_stem}{ext}` | Unmodified bytes preserved for remediation; collisions receive `__c2`, `__c3` |
 
-`--input` 可以是目录，也可以直接指向 `case.json`。若 `case.json` 缺失或损坏，仍然盘点目录中的真实文件，并在 `errors`/`uncertainty` 中如实说明。
+## Input Layout & Deliverable Artifacts
 
-## 调用方式
+- **Inputs (`/input/`, read-only)**:
+  - `/input/case.json` — Runtime `case_id`, `task_instruction`, optional `questions`, `metadata`, and `output_contract`.
+  - `/input/task.md` — Supplemental workorder narrative (excluded from SIP asset catalog).
+  - `/input/<subdirs>/*` — Heterogeneous scientific files (PDF, DOCX, XLSX, PPTX, Markdown, TXT, CSV/TSV, BibTeX/RIS, JSON/YAML, sidecar `*.meta.json`, scans, archives).
+- **Outputs (`/app/output/`, deterministic AIP + DIP)**:
+  - `organized_library/` — Byte-verified copies sorted into deterministic OAIS buckets.
+  - `canonical-catalog.csv` — Flat 18-column Dublin Core + SHA-256 + role/health inventory.
+  - `rename-dedup-plan.json` — Naming degradation log, exact/near duplicate tables, `idempotency_plan_sha256`, and reversible `rollback_manifest`.
+  - `version-lineage.json` — Union-Find families, directed edges, Kahn `topological_order`, `dag_acyclic`, and `cycle_nodes`.
+  - `library-repair-report.md` — Human-auditable repair report across all six rubric elements + grounded workorder Q&A.
+  - `result.json` — Machine-verifiable JSON (`<= 22,528 B`) placing every runtime `output_contract` key directly at root.
 
-在 skill 安装目录 `/skills/weekly-skill` 下执行（默认复制落库）：
+## Four-Step Harbor Execution Workflow (4-Turn Fast Path)
 
+**TURN-1 & TOOL DISCIPLINE**: Execute Step 1 **immediately on Turn 1**. Use `run_python_or_shell` **ONLY** for Step 1 (`ingest`) and Step 4 (`audit --compact`)—never run shell `ls`/`cat`/`find` or write custom `.py` inspector/builder scripts under `/app/work`. Use `read_file` and `write_file` directly for all file reads and deliverable writes.
+
+### Step 1 (Turn 1) — Ingest, Materialize & Diagnose
 ```bash
-python /skills/weekly-skill/scripts/sk_entry.py \
-  --input /input \
-  --work /app/work \
-  --out /app/output
+python3 -B /skills/weekly-skill/bin/curate_cli.py ingest --input /input --work /app/work --output /app/output
 ```
+This deterministic pass scans `/input`, checks file health, extracts Dublin Core fields and controlled tags, runs SHA-256 + Union-Find + Kahn DAG resolution, verifies on-disk copy parity, and pre-materializes:
+- `/app/output/organized_library/` (all readable SIP assets copied and SHA-256 verified)
+- `/app/output/canonical-catalog.csv` (18-column tabular inventory with provenance summary)
+- `/app/output/rename-dedup-plan.json` (reversible rollback manifest + `idempotency_plan_sha256`)
+- `/app/output/version-lineage.json` (nodes, typed edges, Kahn `topological_order`, `dag_acyclic`)
+- `/app/work/sip_brief.md` (complete snapshot: hashes, bytes, permissions, DC fields, edges, plan digest, `output_contract`, questions)
+- `/app/work/verbatim_corpus.txt` (anchored full verbatim excerpts for faithful quoting)
+- `/app/work/curation_state.json` (structured state consumed by the Step 4 auditor)
 
-只看计划、不写输出时加 `--dry-run`：
+### Step 2 (Turn 2) — Inspect Grounded Evidence
+Use `read_file` (with `max_chars=24000`) on `/app/work/sip_brief.md` and `/app/work/verbatim_corpus.txt` in parallel (and optionally `canonical-catalog.csv` or `version-lineage.json` via `read_file` only if extra detail is needed). Cross-check every metric, version delta, DOI, and scope boundary directly against verbatim text; mark unsupported queries honestly as `insufficient_evidence`.
 
+### Step 3 (Turn 3) — Author Final Narrative Report & Contract `result.json`
+Write both deliverables directly under `/app/output/` via `write_file` (never via a helper Python script):
+1. `/app/output/library-repair-report.md` — Auditable report covering all six archival elements (file types, Dublin Core metadata + provenance, directory hierarchy, duplicate clusters, acyclic version lineage, permissions/sources), quarantine recovery steps, rollback verification, and evidence-quoted answers to all workorder questions.
+2. `/app/output/result.json` — Concise, valid UTF-8 JSON targeting **12–18 KB** (strictly `<= 22,528 B`):
+   - `case_id` matching `/input/case.json` verbatim, and `status` (`complete` or `answered`; `partial`/`insufficient_input`/`failed` with explicit reasons otherwise).
+   - Every key declared in `/input/case.json -> output_contract` placed directly at the JSON root, using honest `[]` whenever a count is genuinely zero.
+   - Use 12-char `sha256_prefix` and reference `canonical-catalog.csv` / `rename-dedup-plan.json` instead of duplicating full 64-hex hashes or verbose per-file rollback tables inside `result.json`.
+   - Grounded verbatim `quote` snippets copied continuously from `/app/work/verbatim_corpus.txt` (never fabricated, spliced, or unit-converted).
+
+### Step 4 (Turn 4) — Audit Parity, Contract & 22 KB Budget
 ```bash
-python /skills/weekly-skill/scripts/sk_entry.py \
-  --input /input \
-  --work /app/work \
-  --out /app/output \
-  --dry-run
+python3 -B /skills/weekly-skill/bin/curate_cli.py audit --input /input --work /app/work --output /app/output --compact
 ```
+Confirm `"ok": true`, `"contract_keys_missing": []`, `"missing_artifacts": []`, `"within_22kb_cap": true`, and 100% `sha_verified_copies`. Once `"ok": true`, **stop calling tools immediately** and present a concise final summary.
 
-`--apply` 仍可传入，等价于默认行为；`--in-place` 保留旧的原地移动模式。
+## Evidence & Quality Gates Before Concluding
 
-`run_skill.py` 是永不崩溃的薄封装，参数完全相同：
+1. **Contract Completeness**: Every key in `/input/case.json -> output_contract` appears directly at the root of `/app/output/result.json`, and every `type: "path"` artifact exists on disk.
+2. **Numeric & Verbatim Conservation**: Every reported value, unit, DOI, and year appears identically in the cited file; every `quote` is a continuous substring of the inspected text without silent unit conversion or ellipsis splicing.
+3. **Byte-Level Reversibility**: Every readable input file has an unmodified SHA-256-verified copy under `organized_library/` and a matching entry in `rename-dedup-plan.json -> rollback_manifest`.
+4. **Honest Zero-Anomaly & Scope Boundaries**: Emit `[]` when zero duplicates, cycles, or quarantined files exist; return `insufficient_evidence` with a verbatim scope citation whenever a query asks beyond the source material.
+5. **Budget & Hygiene**: `result.json <= 22,528 B`, zero secret tokens, zero host filesystem paths, zero fabricated benchmark scores or self-grading prose.
 
-```bash
-python /skills/weekly-skill/scripts/run_skill.py --input /input --work /app/work --out /app/output
-```
+## Reference Modules
 
-本地演示：
-
-```bash
-python scripts/sk_entry.py \
-  --input examples/demo-case \
-  --work /app/work \
-  --out /app/output
-```
-
-- `--input` 默认 `/input`；`--work` 默认 `/app/work`；`--out` 默认 `/app/output`。
-- `--out` 可以是目录，也可以是 `.../result.json` 路径。
-- `--apply` 默认生效；`--dry-run` 只输出计划，`--in-place` 才在输入目录内移动。
-- 两个脚本都以退出码 0 结束，包括空输入、损坏输入和内部异常；异常会写进 `result.json` 的 `status` 与 `errors`。
-
-## 分类层级与判定规则
-
-默认层级（`assets/policy.json` 可覆盖）：
-
-```
-library/<document_type>/<year>/
-library/archive/duplicates/
-library/archive/versions/
-```
-
-- `document_type`：`journal_article`、`review`、`preprint`、`conference_paper`、`thesis`、`supplement`、`dataset`、`scan`、`unclassified`。
-- `year` 取可证实年份；缺失时用 `unknown-year`，不猜。
-- 重复文件进入 `archive/duplicates`；非保留版本进入 `archive/versions`，均保留原内容。
-
-判定采用“证据加权、优先级确定”的规则，每条分类都写入 `classifications[].evidence`：
-
-1. **权威声明**（权重 100）：`sidecar` 或 `case.json` 的 `type`/`document_type`/`kind`。
-2. **原文文档类型标签**（85）：正文中的 `Document Type:` / `类型:`。
-3. **文件名或标题标记**（52–68）：如 `preprint`、`supplement`、`thesis`、`conference`、`dataset`、`review`。
-4. **预印本 DOI/站点**（55–62）：`10.1101/`、`10.21203/`、`arXiv`、`bioRxiv`、`medRxiv`、`SSRN` 等。
-5. **正文标记**（42–54）：仅用于 thesis/conference/preprint/dataset；`supplement`/`review` 不因正文里出现 “supplementary bibliography”“peer reviewed” 等词而误判。
-6. **结构特征**（24–30）：`abstract` + `references` → 期刊论文；`supervisor`/`degree`/`chapter` → 学位论文。
-7. **无文本层**（36）：有效 PDF/图片且无可提取文字 → `scan`。
-8. **扩展名兜底**（10）：PDF/DOC/DOCX 无更强证据时暂列 `journal_article`，并标为低置信度。
-9. **提取失败**：损坏/加密导致无法提取 → `unclassified`，不冒充 `scan`。
-
-`taxonomy` 若在 `case.json` 中给出，分类记录会同时给出映射后的 `category`，目录仍使用稳定的 `document_type` 层级。
-
-## 元数据优先级与“未知保持未知”
-
-逐字段按以下顺序取第一个非空值：
-
-1. `sidecar`（`<file>.meta.json` 等），置信度 high；
-2. `case.json` 的 `metadata` / `documents` / `files_metadata`，high；
-3. 原文前几页可提取文本中的显式标签（`Title:`、`Authors:`、`Journal:`、`Year:`、`DOI:`），medium；
-4. 文件名线索（作者-年份-标题、DOI），low。
-
-规则：
-
-- 没找到就是 `null`，并写入 `metadata[].unknown_fields` 与顶层 `uncertainty`。
-- 不从 DOI 前缀臆测期刊，不从文件名臆测作者全名，不补造 DOI。
-- `authors` 只接受 sidecar/case.json 的显式列表或原文 `Authors:` 标签；文件名只提供低置信度单作者线索。
-- `provenance` 逐字段记录来源与置信度。
-- 中文乱码会尝试 `utf-8`、`gb18030`、`big5` 等解码，仍不可读时如实标注，不强行编造。
-
-## 重命名模板
-
-默认模板：`{first_author}-{year}-{title}`，可在 `case.json` 的 `naming_template` 覆盖。
-
-支持的占位符：`{first_author}`、`{author}`、`{year}`、`{title}`、`{journal}`、`{doi}`、`{type}`、`{document_type}`、`{ext}`。
-
-- 未知作者 → `anon`；未知年份 → `nd`；未知标题 → `untitled`；未知期刊 → `unknown-journal`；未知 DOI → `no-doi`。
-- 组件会做 Unicode NFC、非法字符替换、空白转连字符、Windows 保留名规避、字节长度截断。
-- 扩展名保留。
-- 目标重名或目标已存在且内容不同 → 追加 `__<sha256前8位>`，绝不覆盖；冲突写入 `conflicts`。
-- 归档副本追加 `__dup-<hash>`，非保留版本追加 `__<variant>-<hash>`。
-- 目标已存在且内容相同 → 跳过复制并记为 `applied`；内容不同则追加 `__<sha256前8位>`，绝不覆盖。
-
-## 重复与版本判定规则
-
-**重复**：完整文件 SHA-256 相同（`sha256_scope=full`）即同一组。
-
-- keeper 优先：正式类型、非 archive 路径、非 “copy/副本/(1)” 名称、带 sidecar、路径更短、字典序更小。
-- 其余成员复制到 `archive/duplicates/`，不删除任何源文件。
-- 哈希为 partial 的文件不参与重复判定。
-
-**版本**：
-
-- 按相同 DOI 分组；再按“规范化标题 + 第一作者 + 年份”分组；重叠组合并。
-- 变体：`preprint`、`formal`、`revision`、`supplement`、`other`。
-- 同时存在 preprint 与 formal/revision → `preprint_vs_formal`；存在 revision 标记 → `revision`；否则 `same_work`。
-- keeper 优先正式版，其次修订版，再预印本；其余进入 `archive/versions/`。
-- 分组键、成员、关系、keeper 全部写入 `versions[]`，便于人工复核；这是启发式，`uncertainty` 会明示。
-
-## 可逆性
-
-- 每次运行都在 `--work` 下写 `manifest.json`，并在 `--out` 下写 `rollback.json`。
-- `result.json` 顶层包含 `rollback_plan`：`moves`（输出副本→原输入路径）、`sidecar_moves`、`created_files`、`created_dirs`。
-- 默认复制：从输入读取后写入 `<out>/library/...`，逐字节校验 `target_sha256`；输入目录不被修改。
-- 只创建目录、复制文件；从不覆盖、不删除内容文件。`--in-place` 才移动改名。
-- 回滚时删除 `rollback_plan.created_files` 中的输出副本，再删除 `created_dirs` 中已空的目录；输入无需恢复。
-- 重复执行是幂等的：目标已存在且 hash 相同则跳过复制，仍记为 `applied`，输出不增长。
-
-## 先 dry-run
-
-`--dry-run` 只出计划：
-
-- 不建目录、不复制、不改名、不写输入目录。
-- 仍会计算哈希、读取文本、生成完整计划与 `rollback_plan`（状态 `planned`）。
-- 自检应确认输入文件的 SHA-256 与 mtime 在 dry-run 前后完全一致。
-
-## 异常处理
-
-| 情况 | 行为 |
+| Module | Purpose |
 |---|---|
-| 损坏/截断 PDF | `text_status=error`，类型 `unclassified`，`skipped` 记录 `text_extraction_error`，不中断 |
-| 加密 PDF | `text_status=encrypted`，不尝试破解，标 `unclassified` |
-| 扫描件/图片无文本层 | 类型 `scan`，`skipped` 记录 `text_extraction_no_text`，仍可按文件名/年份生成低置信度命名 |
-| 零字节文件 | `skipped` 记录 `text_extraction_empty`，`unclassified` |
-| 同名不同源 | 目标冲突 → 追加哈希后缀，原文件不动，写 `conflicts` |
-| 目标已存在同内容 | 标 `already_present`，源文件保留，不覆盖 |
-| 权限不足 | 盘点中保留记录，`readable=false`，`skipped` 记录 `permission_denied` |
-| 超大文件 | 超过 `max_file_bytes` 时哈希标 `partial`，不参与重复/版本判定 |
-| 符号链接 | 不跟随，`skipped` 记录 `symlink_skipped` |
-| 字符/路径限制 | 非法字符替换、保留名规避、按 UTF-8 字节截断、超长标题截断 |
-| 中文乱码 | 多编码尝试并选最优；仍异常时在文本详情中标注 |
-| case.json 缺失/损坏 | 继续处理目录，`status=partial`，`errors` 记录原因 |
-| 空目录 | `status=insufficient_input`，退出码 0，结果结构完整 |
+| `references/dublin-core-taxonomy.md` | ISO 15836 field priority, controlled tag folding, canonical naming grammar & degradation |
+| `references/oais-dedup-lineage-dag.md` | OAIS SIP/AIP buckets, 3-tier dedup, Union-Find families, Kahn DAG cycle rules, quarantine |
+| `references/output-schema-contract.md` | Dynamic `output_contract` binding, sibling file schemas, honest `[]` rules, `<= 22 KB` cap |
+| `references/recovery-and-failure-modes.md` | Playbooks for missing/corrupt `case.json`, damaged/encrypted PDFs, scans, cycles, Gate-C fallback |
 
-## 输出契约
+## Failure Modes & Safe Fallback
 
-`result.json` 始终包含：
+| Condition | Deterministic Action |
+|---|---|
+| Missing or corrupt `/input/case.json` | Still scan readable files if present, emit `status="failed"` in `result.json` via `scripts/run_skill_safe.py`, exit `0`. |
+| Empty `/input` directory or `{}` case | Emit `status="insufficient_input"` with honest `missing_information` and empty arrays `[]`, exit `0`. |
+| 0-byte, corrupt, or encrypted PDF/JSON/archive | Isolate unmodified copy in `organized_library/quarantine/`, log diagnostic + recovery action, never fabricate text. |
+| Image-only PDF / raster scan without text layer | Classify as `scan_needs_ocr`, isolate in `quarantine/` with OCR recommendation, never guess contents. |
+| Cyclic version notes (`A -> B -> A`) | Set `dag_acyclic=false`, list `cycle_nodes` in `anomalies`, keep all nodes for manual adjudication. |
+| Optional reader (`fitz`, `pypdf`, `docx`, etc.) absent | Gracefully degrade via `try ... except ImportError:` to pure-stdlib readers (Gate-C compliant). |
+| `result.json` exceeds `22,528 B` | Run `audit --compact` for lossless-first structural compaction preserving every root contract key. |
 
-- `case_id`、`status`、`mode`；
-- `inventory`、`classifications`、`metadata`、`renames`、`duplicates`、`versions`、`conflicts`、`skipped`、`plan_actions`、`applied`、`rollback_plan`、`evidence`、`uncertainty`、`run_log`、`errors`、`summary`、`state`；
-- 别名：`files`/`items` → `inventory`；`categories`/`labels` → `classifications`；`moves` → `renames`；`dupes` → `duplicates`；`skips` → `skipped`；
-- 额外：`tags`、`directories`、`auxiliary`、`metadata_index`、`contract_coverage`、`contract_extras`。
+## Verification & Offline Self-Test
 
-`case.json` 的 `output_contract` 无论写成对象、字符串列表还是 `[{name: ...}]`，每个键都会出现在结果中：
-
-- 已知键按直接/别名映射；
-- 名称相近的键按 token 模糊映射；
-- 完全未知的键写入一个非空 marker 对象，并在 `contract_extras` 说明“无生产者”。
-
-## 自检清单
-
-- [ ] `python -m py_compile scripts/sk_entry.py scripts/run_skill.py` 通过。
-- [ ] 默认运行退出码 0，`result.json` 存在且含全部 `output_contract` 键。
-- [ ] `inventory` 覆盖输入中的全部资料文件；sidecar/case.json 在 `auxiliary`。
-- [ ] 每条分类都有 `evidence`；低置信度在 `confidence` 标出。
-- [ ] 缺失元数据为 `null`，并在 `unknown_fields`/`uncertainty` 说明，无编造。
-- [ ] 重复组 keeper 与成员正确；预印本/正式版组关系为 `preprint_vs_formal`。
-- [ ] 运行前后输入文件哈希与 mtime 完全一致。
-- [ ] 默认运行后 `<out>/library` 的 7 个文件存在、`moves` 全部 `applied`、`applied.inputs_modified=false`。
-- [ ] 重跑不重复复制，`result.json` 字节一致。
-- [ ] 空目录/损坏输入退出码 0，`status` 如实为 `insufficient_input`/`partial`。
-- [ ] 无 `__pycache__`、无符号链接、无网络调用。
-
-## 给 Agent 的执行说明
-
-1. **默认运行复制落库**：输入只读，产物写入 `<out>/library`；只需预览时加 `--dry-run`。
-2. **读 `result.json`**：确认 `status`、`case_id`、`inventory` 数量，并逐项核对 `classifications[].evidence`、`metadata[].provenance`、`duplicates`、`versions`、`conflicts`、`skipped`。任何 `null` 都表示“未知”，不要补写。
-3. **把 manifest 与文件系统对账**：只读校验，不修改输入。可用：
-
-   ```bash
-   python - <<'PY'
-   import json, os
-   r = json.load(open('/app/output/result.json', encoding='utf-8'))
-   root = r['evidence']['input_root']
-   on_disk = set()
-   for d, _, fs in os.walk(root):
-       for f in fs:
-           on_disk.add(os.path.relpath(os.path.join(d, f), root).replace('\\', '/'))
-   listed = {x['path'] for x in r['inventory']}
-   aux = {x['path'] for x in r.get('auxiliary', [])}
-   print('missing_from_inventory', sorted(on_disk - listed - aux))
-   print('listed_but_absent', sorted(listed - on_disk))
-   print('duplicate_groups', len(r['duplicates']), 'version_groups', len(r['versions']))
-   print('unknown_metadata_files', [m['file'] for m in r['metadata'] if m['unknown_fields']])
-   PY
-   ```
-
-   预期：`missing_from_inventory` 与 `listed_but_absent` 均为空；sidecar/case.json 允许在 `auxiliary`。
-4. **核对落库结果**：检查每个 `renames[].target`（输出侧 `library/...`）存在、`target_sha256` 与文件一致、`applied.failures` 为空、`applied.inputs_modified=false`、`rollback_plan` 完整；确认输入文件 hash 未变。
-5. **写 `/app/output/run-review.md`**，至少包含：
-   - 结论与 `status`、`case_id`、文件总数/字节数；
-   - 分类依据表：文件 → 类型 → 置信度 → 关键证据；
-   - 元数据缺口：哪些字段为 `null`、来源是什么、为何不补；
-   - 重复与版本：组键、keeper、被归档成员；
-   - 冲突与跳过：原因与“未覆盖/未删除”的处理；
-   - 可逆性：`rollback.json` 路径、回滚条目数、当前模式（默认复制 / `--dry-run` / `--in-place`）；
-   - 未决问题与不确定性（直接引用 `uncertainty`，不要自行“修复”事实）。
-6. **报告口径**：明确区分“已执行”和“仅计划”；不要把 `plan_actions` 说成已完成；不要声称做了 OCR 或联网核验。
+- Standalone deterministic verification: `python3 -B /skills/weekly-skill/bin/curate_cli.py selftest`
+- Three-state crash-proof adapter: `python3 -B /skills/weekly-skill/scripts/run_skill_safe.py --case /input/case.json --output /app/output/result.json`
+- Demo verification fixture (synthetic, not a formal evaluation case): `samples/battery_archive_demo/`
+- Reproducibility: zero network calls, zero timestamps/randomness in naming or plan digests; repeating `ingest` on identical input yields identical `idempotency_plan_sha256`.

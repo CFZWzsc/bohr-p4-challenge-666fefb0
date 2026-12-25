@@ -1,0 +1,17 @@
+{
+  "case_id": "BATTERY-ARCHIVE-CURATION-DEMO-2026",
+  "task_instruction": "Perform a non-destructive OAIS archival curation over the 9-file solid-state battery electrolyte research library in /input. Classify and normalize filenames, harvest verified Dublin Core metadata without guessing missing fields, cluster exact SHA-256 and near-duplicates, prove version lineage DAG acyclicity, isolate empty/corrupt artifacts into quarantine/, materialize organized_library/ with SHA-256 parity, and answer all three workorder questions using verbatim quotes.",
+  "questions": [
+    "Q1: What are the authoritative room-temperature (25 C) ionic conductivity, activation energy, and Li/LLZO interfacial resistance for Ta-LLZO-1150C in the formal 2025 publication?",
+    "Q2: How did room-temperature ionic conductivity and interfacial resistance change from the superseded 2024 ChemRxiv preprint v1 to the formal 2025 journal paper, and what process change caused the improvement?",
+    "Q3: What is the measured ionic conductivity of Na-substituted garnet electrolyte at -20 C in sodium-metal symmetric cells?"
+  ],
+  "output_contract": {
+    "classified_inventory": "List of all 9 input artifacts with source path, canonical target path, role, health status, sha256 prefix, and grounded Dublin Core metadata.",
+    "dedup_and_version_lineage": "Exact SHA-256 duplicate clusters, near-duplicate pairs, directed version edges, Kahn topological order, and dag_acyclic verification.",
+    "quarantine_and_recovery": "List of quarantined empty/corrupt files with exact health diagnostics and actionable recovery steps (empty array [] if 0 anomalies).",
+    "workorder_answers": "Answers to Q1, Q2, and Q3 with verbatim source quotes and honest insufficient_evidence refusal when out of scope.",
+    "rollback_verification": "Proof of non-destructive copy, 9/9 SHA-256 parity on disk, zero path collisions, and idempotency plan digest.",
+    "audit_summary": "Concise archival audit summary, uncertainty items, and missing_information."
+  }
+}

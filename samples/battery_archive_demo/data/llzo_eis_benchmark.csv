@@ -1,0 +1,6 @@
+sample_id,sinter_temp_C,crucible_mode,rel_density_pct,conductivity_25C_mS_cm,activation_energy_eV,interfacial_R_Ohm_cm2
+Ta-LLZO-1100C,1100,open_alumina,90.4,0.81,0.36,33.2
+Ta-LLZO-1120C-v1,1120,open_alumina,92.1,0.94,0.34,28.5
+Ta-LLZO-1140C,1140,mother_powder_MgO,95.7,1.29,0.30,17.4
+Ta-LLZO-1150C,1150,mother_powder_MgO,96.8,1.42,0.29,14.8
+Ta-LLZO-1170C,1170,mother_powder_MgO,95.9,1.31,0.31,18.9
