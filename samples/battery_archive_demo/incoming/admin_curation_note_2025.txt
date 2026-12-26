@@ -1,8 +1,0 @@
-Title: Administrative Curation Version Note for LLZO Garnet Archive
-Year: 2025
-Document Type: administrative_version_note
-
-Archival directive:
-1. chen_2025_llzo_garnet_formal.md supersedes chen_2024_llzo_preprint_v1.md following peer review and mother-powder bed sintering verification.
-2. llzo_garnet_2025_copy.md in mirror_backup/ is an accidental mirror download of the formal 2025 manuscript and should be deduplicated without deleting source records.
-3. llzo_eis_benchmark.csv is the authoritative companion EIS dataset supporting chen_2025_llzo_garnet_formal.md.

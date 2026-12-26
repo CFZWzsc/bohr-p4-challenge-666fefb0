@@ -1,0 +1,5 @@
+catchment_group,model_version,validation_weeks,discharge_rmse_m3s,nse,debris_correction
+Qilian_Central_18,v1_preprint_2024,186,2.18,0.82,false
+Qilian_Central_18,v2_formal_2025,186,1.42,0.91,true
+Qilian_West_Subset_6,v2_formal_2025,62,1.38,0.92,true
+Qilian_East_Subset_12,v2_formal_2025,124,1.44,0.90,true

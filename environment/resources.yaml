@@ -1,57 +1,57 @@
-# OAIS Research Archive Curator — Evaluator Resource Manifest
 skill:
-  name: oais-research-archive-curator
-  version: 1.0.0
+  name: wenxian-archive-curator
+  version: 2.0.0
   entry: SKILL.md
-  standards:
-    - ISO 14721 (OAIS Reference Model)
-    - ISO 15836 (Dublin Core Metadata Element Set)
+  language: zh-CN
 
 runtime:
   python: ">=3.10"
   stdlib_first: true
-  optional_guarded_readers:
+  optional_guarded_libs:
     - fitz
     - pypdf
-    - python-docx
+    - docx
     - openpyxl
-    - python-pptx
-    - lxml
-    - pyyaml
-  network_access: false
+  network: false
   deterministic: true
 
-executables:
-  cli: bin/curate_cli.py
-  safe_adapter: scripts/run_skill_safe.py
-  package_dir: archive_curate_engine
+cli:
+  primary: cli/wenxian_cli.py
+  safe_wrapper: scripts/run_skill_safe.py
+  commands:
+    inspect: "python3 -B /skills/weekly-skill/cli/wenxian_cli.py inspect --input /input --work /app/work --output /app/output"
+    audit: "python3 -B /skills/weekly-skill/cli/wenxian_cli.py audit --input /input --work /app/work --output /app/output --autofix"
+    selftest: "python3 -B /skills/weekly-skill/cli/wenxian_cli.py selftest"
 
-io_contract:
-  input_root: /input
-  work_root: /app/work
-  output_root: /app/output
-  result_max_bytes: 22528
-  deliverables:
+io:
+  input_dir: /input
+  work_dir: /app/work
+  output_dir: /app/output
+  required_deliverables:
     - result.json
+    - library-repair-report.md
+  companion_artifacts:
     - organized_library/
     - canonical-catalog.csv
     - rename-dedup-plan.json
     - version-lineage.json
-    - library-repair-report.md
+    - rollback-manifest.json
+
+bundled_modules:
+  - wenxian_curator/__init__.py
+  - wenxian_curator/doc_models.py
+  - wenxian_curator/file_harvester.py
+  - wenxian_curator/taxonomy_meta.py
+  - wenxian_curator/lineage_dedup.py
+  - wenxian_curator/vault_builder.py
+  - wenxian_curator/audit_finalizer.py
 
 bundled_references:
-  - references/dublin-core-taxonomy.md
-  - references/oais-dedup-lineage-dag.md
-  - references/output-schema-contract.md
-  - references/recovery-and-failure-modes.md
+  - references/taxonomy-and-metadata.md
+  - references/dedup-and-lineage-dag.md
+  - references/triage-and-recovery.md
+  - references/contract-and-qa-discipline.md
 
-demo_fixture:
-  path: samples/battery_archive_demo
-  purpose: synthetic_offline_verification_only
-
-packaging_limits:
-  max_utf8_files: 50
-  max_file_bytes: 512000
-  max_total_bytes: 2097152
-  symlinks_allowed: false
-  binary_files_allowed: false
+bundled_samples:
+  - samples/glacial_hydrology_archive/case.json
+  - samples/glacial_hydrology_archive/task.md

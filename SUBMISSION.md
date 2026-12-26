@@ -1,39 +1,37 @@
-# 作品提交说明：OAIS 科研文献与资料自动归档整理 Skill
+# 科研文献与资料自动分类、命名与去重 Skill（`wenxian-archive-curator`）
 
-## 好任务
+## 一、好任务：解决科研资料库失序与不可逆损毁的真实痛点
 
-科研团队在长期课题推进中，文献与资料目录往往混杂着正式发表论文、早期预印本、多次重复下载的副本、行政版本说明、实验原始数据表、BibTeX / sidecar 元数据，以及 0 字节空文件、截断损坏文档或无文本层扫描件。实际整理过程中存在三类核心痛点：
+一线科研课题组在论文调研、数据归档与阶段交接中，本地资料库往往混杂期刊正式版、早期预印本、多次重复下载的镜像副本、伴随 `.meta.json`/`.bib` 书目记录、实验数据表、管理员版本备忘录，以及截断损坏 PDF、0 字节占位文件与无文本层扫描件。人工整理既耗时又极易出错，而通用对话模型直接处理此类目录通常存在三类顽疾：
 
-1. **只给建议不落盘**：传统对话式整理仅输出标签建议或重命名列表，未实际产出可核对的规范目录与清单，无法直接交接进资料库。
-2. **元数据失真与凭空补全**：仅凭文件名关键词猜类别，在缺少作者、年份或 DOI 时擅自补造字段，导致目录归属与原文事实脱节。
-3. **去重与改名不可逆**：遇到同名不同版本、镜像备份或版本说明冲突时直接覆盖或删除，破坏溯源链路，也无法验证预印本与正式版之间的先后演进关系。
+1. **只给建议不落库**：在回复中列出分类思路，却未在输出目录真正构建可验证、可交接的文件层级；
+2. **凭文件名臆造元数据与越界回答**：面对缺失年份/DOI 的资料或超出原文范围的检索问题强行补全，造成书目污染与事实幻觉；
+3. **去重与重命名不可逆**：同名不同版本直接覆盖或误删旧版预印本，事后既无法核对原文件哈希，也无法追踪正式版取代预印本的演进脉络。
 
-本作品围绕科研资料管理的真实工程闭环，将国际档案开放信息系统标准 **OAIS (ISO 14721)** 与 **Dublin Core (ISO 15836)** 元数据规范落地为可由 Agent 自动调用、离线确定性复现、非破坏性可回滚的归档整理 Skill。
+因此，构建一个兼具**确定性文件系统操作、证据驱动元数据索引、无环版本血缘校验与诚实异常分诊**的离线 Skill，对课题组资料复现与知识沉淀具有直接且可复用的工程价值。
 
-## 好作品
+## 二、好作品：模块化架构、核心流程与适用边界
 
-### 模块架构与核心能力
+本作品采用独立干净室包结构 `wenxian_curator`（6 个职责正交的 Python 模块）配合精炼中文 `SKILL.md` 与 4 份按需披露的中文规范文档，全部可选解析库（`fitz`、`pypdf`、`docx`、`openpyxl`）均实施受保护导入并提供纯标准库降级解析，离线、零外网依赖且重复运行幂等。
 
-本提交包采用完全独立设计的模块化架构 `archive_curate_engine/`（仅依赖 Python 3.10+ 标准库，所有可选解析库 `fitz`/`pypdf`/`docx`/`openpyxl`/`pptx`/`lxml`/`yaml` 均采用 `try ... except ImportError:` 安全降级，完全离线运行）：
+### 核心三步闭环
 
-- **`archive_curate_engine/sip_scanner.py`**：OAIS SIP 非破坏性盘点与健康体检（识别 0 字节空文件、损坏/加密 PDF、无文本层扫描件、截断 JSON/YAML、损坏压缩包、乱码与权限受限项），按严格可信度优先级（`sidecar > case_manifest > content_header > bibtex > filename_cue`）提取 Dublin Core 元数据与受控词表标签，未知字段如实置 `null` 并记入 `missing_fields`。
-- **`archive_curate_engine/dedup_lineage_dag.py`**：三层去重与版本关系引擎——字节级 SHA-256 精确去重、归一化 4-gram Jaccard / DOI / 标题重叠近重复聚类、路径压缩并查集（Union-Find）版本族归并，以及基于 **Kahn 拓扑排序** 的有向无环版本链（DAG）严格校验（若版本说明存在环状矛盾，明确置 `dag_acyclic=false` 并留待人工裁决，绝不静默降级）。
-- **`archive_curate_engine/catalog_packager.py`**：确定性规范命名（含缺失字段降级规则与零冲突防覆盖后缀）、非破坏性复制与落盘后二次 SHA-256 校验，输出规范目录 `organized_library/`（`authoritative/`、`superseded/`、`duplicates/`、`metadata_bib/`、`quarantine/`）及 `canonical-catalog.csv`、`rename-dedup-plan.json`（含可逆回滚清单与幂等摘要）、`version-lineage.json`。
-- **`archive_curate_engine/contract_auditor.py`**：动态解析运行时 `/input/case.json` 中的 `output_contract`（支持 dict、list 与 JSON Schema），复核 `case_id`、全量根级契约键、落盘文件 SHA-256 一致性、原文逐字引文回查，并内置无损优先的 `result.json <= 22 KB (22,528 B)` 体积守卫；当输入批次零异常时如实保留空数组 `[]`。
-- **`bin/curate_cli.py` 与 `scripts/run_skill_safe.py`**：提供 `ingest` / `audit --compact` / `selftest` 标准命令行入口，以及面向缺失/空输入的永不崩溃退出码 0 适配层。
+1. **确定性盘点与非破坏落库（`cli/wenxian_cli.py inspect`）**：
+   - 递归扫描 `/input`（全程只读），逐文件计算完整 SHA-256、读取权限与多格式正文（含 PDF/DOCX/XLSX/BibTeX/sidecar JSON/多编码文本）；
+   - 按 `sidecar > case.json > bibtex > 原文显式字段 > 文件名低置信度线索` 四级溯源补全元数据，缺失字段严格保持 `null` 并入账 `unknown_fields`；
+   - 基于完整字节 SHA-256 建立精确重复簇，联合 DOI、arXiv 号、管理员版本说明与标题作者相似度构建版本血缘图，并通过 **Kahn 拓扑排序**严格证明图无环（`dag_acyclic = true`）；
+   - 将全部文件非破坏复制到 `/app/output/organized_library/`（`authoritative/`、`superseded/`、`duplicates/`、`metadata_bib/`、`quarantine/`；亦支持 `case.json` 指定 `library/<type>/<year>/` 层级），回读核验每份副本 SHA-256 零失配，遇同名冲突自动追加 `__<sha8>` 绝不覆盖，同时生成 `canonical-catalog.csv`、`rename-dedup-plan.json`、`version-lineage.json`、`rollback-manifest.json` 及工作区摘要 `/app/work/library_dossier.md` 与逐字摘录 `/app/work/verbatim_excerpts.txt`。
+2. **证据综述与契约直写**：Agent 精读工作简报与逐字摘录，撰写中文综合修复报告 `/app/output/library-repair-report.md` 与覆盖运行时 `output_contract` 全部顶层键的 `/app/output/result.json`；若含工单检索问答，逐条绑定原文定位并对其超范围问题如实标 `insufficient_evidence`。
+3. **非阻塞终检与 22 KB 体积守卫（`cli/wenxian_cli.py audit --autofix`）**：核验 `case_id`、全量文件覆盖、落库磁盘 SHA-256、DAG 无环、逐字引文匹配与零宿主路径泄露，并在 `result.json` 超过 `22,528` 字节时执行无损压缩；全程不覆盖已写实质内容、不将正常状态误降级为 `partial`，恒返回退出码 `0`。
 
-### 调用方式与适用边界
+### 适用边界
 
-1. 执行 `python3 -B /skills/weekly-skill/bin/curate_cli.py ingest --input /input --work /app/work --output /app/output` 完成全量体检、去重、DAG 校验与非破坏性落库；
-2. 审阅 `/input/case.json`、`/app/work/sip_brief.md` 与 `/app/work/verbatim_corpus.txt`，基于原文证据编写 `/app/output/library-repair-report.md` 与 `/app/output/result.json`；
-3. 执行 `python3 -B /skills/weekly-skill/bin/curate_cli.py audit --input /input --work /app/work --output /app/output --compact` 完成契约、哈希、引文与 22 KB 体积门禁校验。
+- **适用**：多格式混合科研文献与数据资料库的离线分类、受控标签生成、规范重命名、精确去重、版本血缘管理、损坏/扫描件分诊及基于原文件的检索核对。
+- **不适用**：联网检索 Crossref/PubMed 外部书目库、对加密 PDF 执行口令破解、或伪造无文本层扫描件的 OCR 正文（本 Skill 仅诚实识别并转入隔离恢复队列）。
 
-本 Skill 专注离线文献分类、受控标签、规范命名、去重、版本链与隔离恢复，不联网检索文献、不执行全文翻译或代写，也不在缺失 OCR 工具时编造扫描件内容。
+## 三、好效果：离线多场景自检与沙盒复现验证
 
-## 好效果
+与未加载本 Skill 的基础通用 Agent（需反复手写临时脚本做哈希与拷贝、易在 PDF/编码异常处中断或遗漏回滚清单与超范围拒答）相比，加载 `wenxian-archive-curator` 后，确定性盘点、多格式抽取、血缘无环校验与 SHA-256 逐字节落库可在单次 CLI 调用内一次完成，使推理预算集中于证据复核、工单问答与高质量报告交付。
 
-在提交前的本地离线验证中，本作品围绕一套全新构建的固态电池电解质研究档案合成示例（`samples/battery_archive_demo/`，含正式发表版、精确 SHA-256 备份副本、已替代预印本、行政版本说明、EIS 基准数据表、sidecar 元数据、BibTeX 文献库、0 字节空 CSV 及截断损坏 JSON 共 9 份文件）与多项边界用例进行了独立实测（非正式评测案例）：
-
-- **离线自检与三态稳定性**：`bin/curate_cli.py selftest` 5/5 全项通过（覆盖零异常空数组诚实保留、4 类损坏/加密/空文件精准隔离、精确去重与 Kahn 无环拓扑排序、人为构造版本环状矛盾自动检出、超 30 KB 结果自动无损压缩至 `<= 22,528 B`）；`scripts/run_skill_safe.py` 在正常/缺失/空输入三态测试中均以退出码 0 输出合法 JSON。
-- **本地端到端 Harness 回放验证**：基于离线合成样本的完整 Agent 回放顺利落盘全部规范目录与清单文件（9/9 落盘文件 SHA-256 与源文件逐字节一致、零路径冲突、`dag_acyclic=true`、精确去重与预印本演进关系准确识别、2 份损坏/空文件隔离至 `quarantine/`、超范围问题诚实拒答 `insufficient_evidence`、`result.json` 覆盖 100% 运行时契约键且严格控制在 22 KB 以内）。
-- **与基础对话方案对照**：相比基础 Agent 容易仅停留在文字建议、遗漏损坏文件排查或误判同名版本，本 Skill 通过确定性脚本先验盘点、强制哈希闭环与 Kahn DAG 校验，将每一步命名、去重、隔离与问答都锚定到可复算的磁盘文件与原文逐字摘录，重复运行幂等一致。正式测试案例成绩以平台统一评测为准。
+- **五场景离线单元测试（`cli/wenxian_cli.py selftest`）**：覆盖 9 文件多格式混合库（真实含文本 PDF、无文本扫描件 PDF、加密 PDF、截断损坏 PDF、DOCX 管理员说明、BibTeX、精确副本、0 字节空表及幂等二次重跑）、缺失输入目录、空 `case.json`、同名冲突与 Windows 保留名 `CON.md` 规避，以及 `>30 KB` 超长 `result.json` 无损压缩至 `<= 22,528 B` 且保持 `status="answered"`，全部 5 项均通过。
+- **三态冒烟与本地沙盒回放验证**：在 `samples/glacial_hydrology_archive/`（9 文件高寒冰川水文合成样例，含正式版/预印本 v1、精确镜像副本、管理员版本备忘录、BibTeX、sidecar JSON、径流 CSV、畸形 JSON、0 字节日志及 3 道含超范围拒答的工单问答）上完成完整三态测试与多轮沙盒回放，实现 `9/9` 文件全覆盖、`9/9` 副本 SHA-256 零失配、DAG 无环、逐字引文 100% 回查命中及 `result.json <= 22,528 B`。
