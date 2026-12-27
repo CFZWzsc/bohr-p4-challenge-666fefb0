@@ -1,37 +1,51 @@
-# 科研文献与资料自动分类、命名与去重 Skill（`wenxian-archive-curator`）
+## 好任务
 
-## 一、好任务：解决科研资料库失序与不可逆损毁的真实痛点
+This Skill addresses a recurring research-support problem: a batch of downloaded literature and documents arrives as an unstructured directory tree plus scattered metadata, and someone must turn it into an organized, auditable library without losing provenance. The workflow covers classification, tag generation, canonical renaming, deduplication and version distinction, and batch organization with rollback records.
 
-一线科研课题组在论文调研、数据归档与阶段交接中，本地资料库往往混杂期刊正式版、早期预印本、多次重复下载的镜像副本、伴随 `.meta.json`/`.bib` 书目记录、实验数据表、管理员版本备忘录，以及截断损坏 PDF、0 字节占位文件与无文本层扫描件。人工整理既耗时又极易出错，而通用对话模型直接处理此类目录通常存在三类顽疾：
+Applicable scenarios include: a researcher's mixed collection of PDFs, preprints, supplementary files, and notes; a lab's shared reading folder that has accumulated duplicate downloads and inconsistent filenames; a project archive that needs a project/topic/type/year hierarchy; and any batch where the same paper exists as preprint, published version, and revision.
 
-1. **只给建议不落库**：在回复中列出分类思路，却未在输出目录真正构建可验证、可交接的文件层级；
-2. **凭文件名臆造元数据与越界回答**：面对缺失年份/DOI 的资料或超出原文范围的检索问题强行补全，造成书目污染与事实幻觉；
-3. **去重与重命名不可逆**：同名不同版本直接覆盖或误删旧版预印本，事后既无法核对原文件哈希，也无法追踪正式版取代预印本的演进脉络。
+Typical inputs are `/input/case.json` (carrying `task_instruction` and `output_contract`), `/input/task.md`, and the material tree under `/input/materials/*`. Working files live in `/app/work`. The primary deliverable is `/app/output/result.json`, which must contain every `output_contract` key at the root plus `case_id`, `status`, `uncertainty`, `missing_information`, `change_log`, and `verification`. Companion deliverables written under `/app/output` are `inventory.json` (original path, new path, category, tags, hash, version), `classification-map.csv` (file, category, tags, canonical name, duplicate group), `rename-plan.json` (rename/move plan with degradation rules and rollback information), and `audit-log.json` (batch record with idempotency, skipped, and unprocessed items).
 
-因此，构建一个兼具**确定性文件系统操作、证据驱动元数据索引、无环版本血缘校验与诚实异常分诊**的离线 Skill，对课题组资料复现与知识沉淀具有直接且可复用的工程价值。
+Out of scope: tasks unrelated to research material organization; requests to write, fabricate, or invent literature, citations, or metadata where no actual materials exist; rewriting files outside the stated scope; and any operation that silently deletes a copy rather than archiving it. The task matters because misclassified or silently overwritten research materials destroy provenance, and because a library that cannot be replayed item by item cannot be trusted or handed to a collaborator.
 
-## 二、好作品：模块化架构、核心流程与适用边界
+## 好作品
 
-本作品采用独立干净室包结构 `wenxian_curator`（6 个职责正交的 Python 模块）配合精炼中文 `SKILL.md` 与 4 份按需披露的中文规范文档，全部可选解析库（`fitz`、`pypdf`、`docx`、`openpyxl`）均实施受保护导入并提供纯标准库降级解析，离线、零外网依赖且重复运行幂等。
+`SKILL.md` defines the contract-first discipline and the judgment rules; the Python scripts do the mechanical work; `references/` holds the checklists. The division is deliberate: no field name is hardcoded in prose, and no judgment is delegated to a script.
 
-### 核心三步闭环
+`SKILL.md` owns: enumerating `output_contract` keys (dict keys, list items' `name`/`key`/`field`, or JSON Schema `properties` + `required`), the fact-anchor index (`{source, quote}` with verbatim quotes), the terminology and convention list, the priority directions, the failure-mode table, and the validation gates.
 
-1. **确定性盘点与非破坏落库（`cli/wenxian_cli.py inspect`）**：
-   - 递归扫描 `/input`（全程只读），逐文件计算完整 SHA-256、读取权限与多格式正文（含 PDF/DOCX/XLSX/BibTeX/sidecar JSON/多编码文本）；
-   - 按 `sidecar > case.json > bibtex > 原文显式字段 > 文件名低置信度线索` 四级溯源补全元数据，缺失字段严格保持 `null` 并入账 `unknown_fields`；
-   - 基于完整字节 SHA-256 建立精确重复簇，联合 DOI、arXiv 号、管理员版本说明与标题作者相似度构建版本血缘图，并通过 **Kahn 拓扑排序**严格证明图无环（`dag_acyclic = true`）；
-   - 将全部文件非破坏复制到 `/app/output/organized_library/`（`authoritative/`、`superseded/`、`duplicates/`、`metadata_bib/`、`quarantine/`；亦支持 `case.json` 指定 `library/<type>/<year>/` 层级），回读核验每份副本 SHA-256 零失配，遇同名冲突自动追加 `__<sha8>` 绝不覆盖，同时生成 `canonical-catalog.csv`、`rename-dedup-plan.json`、`version-lineage.json`、`rollback-manifest.json` 及工作区摘要 `/app/work/library_dossier.md` 与逐字摘录 `/app/work/verbatim_excerpts.txt`。
-2. **证据综述与契约直写**：Agent 精读工作简报与逐字摘录，撰写中文综合修复报告 `/app/output/library-repair-report.md` 与覆盖运行时 `output_contract` 全部顶层键的 `/app/output/result.json`；若含工单检索问答，逐条绑定原文定位并对其超范围问题如实标 `insufficient_evidence`。
-3. **非阻塞终检与 22 KB 体积守卫（`cli/wenxian_cli.py audit --autofix`）**：核验 `case_id`、全量文件覆盖、落库磁盘 SHA-256、DAG 无环、逐字引文匹配与零宿主路径泄露，并在 `result.json` 超过 `22,528` 字节时执行无损压缩；全程不覆盖已写实质内容、不将正常状态误降级为 `partial`，恒返回退出码 `0`。
+The scripts own deterministic scaffolding and checking, all standard-library only:
 
-### 适用边界
+- `scripts/runner_flow.py` — reads `/input/case.json`, derives the contract keys, and writes a contract-complete skeleton with unfinished values set to `null`. It also supports `--selftest` for a dependency-free sanity run.
+- `scripts/compose_stage.py` — the directory form of the same operation (`--input` / `--out`), plus `--check` to re-verify `case_id` and `status` in an existing `result.json`.
+- `scripts/inspect_ctx.py` — measures the serialized size of `result.json` and reports which sections dominate, so prose can be trimmed while evidence is preserved.
 
-- **适用**：多格式混合科研文献与数据资料库的离线分类、受控标签生成、规范重命名、精确去重、版本血缘管理、损坏/扫描件分诊及基于原文件的检索核对。
-- **不适用**：联网检索 Crossref/PubMed 外部书目库、对加密 PDF 执行口令破解、或伪造无文本层扫描件的 OCR 正文（本 Skill 仅诚实识别并转入隔离恢复队列）。
+Main pipeline stages: (1) contract enumeration into a checklist; (2) early skeleton write to disk; (3) read `task_instruction` and materials, recording `coverage.files_read` and `not_read`; (4) build the fact-anchor index and terminology list; (5) breadth-first minimal `inventory.json` and `classification-map.csv` covering every file, then per-item enrichment; (6) cross-artifact consistency check; (7) write `change_log`, `uncertainty`, `missing_information`, `verification`; (8) gate-by-gate self-check and final `--check`.
 
-## 三、好效果：离线多场景自检与沙盒复现验证
+Judgment and validation rules: every category, tag, canonical name, and duplicate decision must cite a source location (section, paragraph, table, figure, sentence); duplicate detection uses hash, DOI, and title-plus-author-year, and the retained copy versus archived copy is always stated; version chains are built by content hash and never overwritten; dimensions not stated in the task are recorded as `not_specified_in_materials` rather than invented.
 
-与未加载本 Skill 的基础通用 Agent（需反复手写临时脚本做哈希与拷贝、易在 PDF/编码异常处中断或遗漏回滚清单与超范围拒答）相比，加载 `wenxian-archive-curator` 后，确定性盘点、多格式抽取、血缘无环校验与 SHA-256 逐字节落库可在单次 CLI 调用内一次完成，使推理预算集中于证据复核、工单问答与高质量报告交付。
+Exact CLI invocations:
 
-- **五场景离线单元测试（`cli/wenxian_cli.py selftest`）**：覆盖 9 文件多格式混合库（真实含文本 PDF、无文本扫描件 PDF、加密 PDF、截断损坏 PDF、DOCX 管理员说明、BibTeX、精确副本、0 字节空表及幂等二次重跑）、缺失输入目录、空 `case.json`、同名冲突与 Windows 保留名 `CON.md` 规避，以及 `>30 KB` 超长 `result.json` 无损压缩至 `<= 22,528 B` 且保持 `status="answered"`，全部 5 项均通过。
-- **三态冒烟与本地沙盒回放验证**：在 `samples/glacial_hydrology_archive/`（9 文件高寒冰川水文合成样例，含正式版/预印本 v1、精确镜像副本、管理员版本备忘录、BibTeX、sidecar JSON、径流 CSV、畸形 JSON、0 字节日志及 3 道含超范围拒答的工单问答）上完成完整三态测试与多轮沙盒回放，实现 `9/9` 文件全覆盖、`9/9` 副本 SHA-256 零失配、DAG 无环、逐字引文 100% 回查命中及 `result.json <= 22,528 B`。
+```
+python3 -B /skills/weekly-skill/scripts/runner_flow.py --case /input/case.json --output /app/output/result.json
+python3 -B /skills/weekly-skill/scripts/compose_stage.py --input /input --out /app/output
+python3 -B /skills/weekly-skill/scripts/compose_stage.py --check /app/output/result.json
+python3 -B /skills/weekly-skill/scripts/runner_flow.py --selftest
+python3 -B /skills/weekly-skill/scripts/inspect_ctx.py /app/output/result.json
+```
+
+Runtime distinguishes three failure classes explicitly. Missing materials: a required file absent or unreadable leaves the field `null`, is recorded in `uncertainty` and `missing_information`, and sets `status=partial`; a missing or unparseable `case.json` sets `status=failed` with exit code 0 and an explanation in `missing_information`. Insufficient evidence: when materials exist but do not support a decision, no value is fabricated — `null` / `unknown` with a reason, and `insufficient_input` where appropriate; contradictions are recorded on both sides with sources rather than resolved arbitrarily. Execution failure: a script error, missing dependency, or permission-denied directory still writes `result.json` noting the interruption point and completed portion, records the path and reason in `failure_recovery.skipped`, and exits 0 without claiming full completion.
+
+## 好效果
+
+Quality is enforced by checks that run locally and can be replayed, not by assertions in prose.
+
+Contract and schema validation: every `output_contract` key must exist at the root of `result.json` as a non-empty container, verified by `compose_stage.py --check` and by the gate checklist; `case_id` must match `/input/case.json`; the file must parse as JSON. Allowed `status` values are checked against the enum, and `status=complete` is permitted only when all required items are finished.
+
+Evidence verification: each fact, number, unit, figure/table number, and citation marker resolves to a `{source, quote}` anchor where `quote` is copied verbatim from the source text, is `<= 300` characters, and is not concatenated from separate passages. Numbers and citation markers in the artifacts are cross-checked against the materials for conservation, and claim strength is checked against evidence strength with qualifiers and negation scope preserved.
+
+Size control: `result.json` is written in UTF-8 with `json.dump(..., ensure_ascii=False, separators=(',', ':'))`, kept under 20500 bytes and never above 22528 bytes, with `inspect_ctx.py` used to identify and trim verbose prose while retaining evidence and all required keys.
+
+Determinism and fallback: scripts use only the Python standard library, run offline with no network access, no timestamps, and no random numbers, so identical inputs yield identical conclusions. When a platform tool such as `pdf-text-tool`, `ocr-tool`, or `office-renderer` is unavailable, the package records `unavailable` honestly and delivers an editable Markdown equivalent rather than failing silently.
+
+Local verification behavior: the package ships no prebuilt answers, performs no self-scoring, and reports no gain figures. Verification consists of `runner_flow.py --selftest`, a replay of the workflow against the provided sample inputs, and contract self-checks on the resulting `result.json` and companion artifacts (`inventory.json`, `classification-map.csv`, `rename-plan.json`, `audit-log.json`).

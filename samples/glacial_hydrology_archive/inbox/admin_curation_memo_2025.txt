@@ -1,7 +1,0 @@
-Administrative Curation Memo (2025-09-12)
-Repository: Qilian Alpine Hydrology Working Archive
-
-Version Policy:
-1. Authoritative Version: inbox/zhang_2025_alpine_runoff_formal.md (DOI 10.5194/hg-2025-114) is the formal peer-reviewed version of record and supersedes preprints/zhang_2024_alpine_runoff_preprint_v1.md.
-2. Mirror Backup: backups/alpine_runoff_2025_mirror_copy.md is an identical mirror backup copied during server migration; archive in duplicates without deletion.
-3. Damaged Artifacts: damaged/truncated_sensor_schema.json and damaged/empty_ablation_log.csv failed transfer checksums and must be quarantined pending re-export from the field logger.

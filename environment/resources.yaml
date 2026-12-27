@@ -1,57 +1,49 @@
+# Resource entry point for the evaluator.
+# All paths are relative to the directory that contains SKILL.md.
 skill:
-  name: wenxian-archive-curator
-  version: 2.0.0
+  name: literature-classifier
+  version: 1.0.0
   entry: SKILL.md
-  language: zh-CN
 
 runtime:
   python: ">=3.10"
-  stdlib_first: true
-  optional_guarded_libs:
-    - fitz
-    - pypdf
-    - docx
-    - openpyxl
+  stdlib_only: true
   network: false
   deterministic: true
 
-cli:
-  primary: cli/wenxian_cli.py
-  safe_wrapper: scripts/run_skill_safe.py
-  commands:
-    inspect: "python3 -B /skills/weekly-skill/cli/wenxian_cli.py inspect --input /input --work /app/work --output /app/output"
-    audit: "python3 -B /skills/weekly-skill/cli/wenxian_cli.py audit --input /input --work /app/work --output /app/output --autofix"
-    selftest: "python3 -B /skills/weekly-skill/cli/wenxian_cli.py selftest"
+scripts:
+  entry: scripts/run_skill.py
+  skeleton: scripts/result_skeleton.py
 
 io:
-  input_dir: /input
-  work_dir: /app/work
-  output_dir: /app/output
-  required_deliverables:
+  input: /input
+  output: /app/output
+  case: /input/case.json
+  required_output_files:
     - result.json
-    - library-repair-report.md
-  companion_artifacts:
-    - organized_library/
-    - canonical-catalog.csv
-    - rename-dedup-plan.json
-    - version-lineage.json
-    - rollback-manifest.json
+  produced_artifacts:
+    - result.json
+    - inventory.json
+    - classification-map.csv
+    - rename-plan.json
+    - audit-log.json
 
-bundled_modules:
-  - wenxian_curator/__init__.py
-  - wenxian_curator/doc_models.py
-  - wenxian_curator/file_harvester.py
-  - wenxian_curator/taxonomy_meta.py
-  - wenxian_curator/lineage_dedup.py
-  - wenxian_curator/vault_builder.py
-  - wenxian_curator/audit_finalizer.py
+bundled:
+  references:
+    - references/evidence-discipline.md
+    - references/output-contract.md
+    - references/quality-gates.md
+    - references/failure-modes.md
+  examples:
+    - examples/minimal-example.md
+    - examples/demo-case/case.json
 
-bundled_references:
-  - references/taxonomy-and-metadata.md
-  - references/dedup-and-lineage-dag.md
-  - references/triage-and-recovery.md
-  - references/contract-and-qa-discipline.md
+constraints:
+  text_files_max: 50
+  per_file_bytes_max: 512000
+  total_bytes_max: 2097152
+  symlinks: false
+  prepared_answers: false
+  materials_only: true
 
-bundled_samples:
-  - samples/glacial_hydrology_archive/case.json
-  - samples/glacial_hydrology_archive/task.md
+# Runtime configuration for this skill package.
