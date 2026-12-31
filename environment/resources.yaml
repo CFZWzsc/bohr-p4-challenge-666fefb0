@@ -1,49 +1,60 @@
-# Resource entry point for the evaluator.
-# All paths are relative to the directory that contains SKILL.md.
+# OAIS & Nanopublication Archive Curator — Runtime Resource Manifest
 skill:
-  name: literature-classifier
-  version: 1.0.0
+  name: oais-nanopub-archive-curator
+  version: 4.5.0
   entry: SKILL.md
+  standards:
+    - ISO 14721 (OAIS Reference Model)
+    - ISO 15836 (Dublin Core Metadata Element Set)
+    - ISO/IEC 7064:2003 MOD 11-2 (ORCID Checksum)
+    - RFC 6906 / Trusty URI (RA+43 Base64 SHA-256)
+    - Nanopublication TriG 4-Named-Graph Guidelines
 
 runtime:
   python: ">=3.10"
-  stdlib_only: true
-  network: false
+  stdlib_first: true
+  optional_guarded_readers:
+    - fitz
+    - pypdf
+    - python-docx
+    - openpyxl
+    - python-pptx
+    - lxml
+    - pyyaml
+  network_access: false
   deterministic: true
 
-scripts:
-  entry: scripts/run_skill.py
-  skeleton: scripts/result_skeleton.py
+executables:
+  entrypoint: scripts/run_skill.py
+  package_dir: nanopub_graph_engine
 
-io:
-  input: /input
-  output: /app/output
-  case: /input/case.json
-  required_output_files:
+io_contract:
+  input_root: /input
+  work_root: /app/work
+  work_prefix: nanopub_
+  output_root: /app/output
+  result_target_bytes: 16500
+  result_max_bytes: 18500
+  deliverables:
     - result.json
-  produced_artifacts:
-    - result.json
-    - inventory.json
-    - classification-map.csv
-    - rename-plan.json
-    - audit-log.json
+    - organized_library/
+    - canonical-catalog.csv
+    - rename-dedup-plan.json
+    - version-lineage.json
+    - library-repair-report.md
 
-bundled:
-  references:
-    - references/evidence-discipline.md
-    - references/output-contract.md
-    - references/quality-gates.md
-    - references/failure-modes.md
-  examples:
-    - examples/minimal-example.md
-    - examples/demo-case/case.json
+bundled_references:
+  - references/oais-dublin-core-spec.md
+  - references/lineage-orcid-trusty-rules.md
+  - references/split-turn-contract-and-recovery.md
 
-constraints:
-  text_files_max: 50
-  per_file_bytes_max: 512000
-  total_bytes_max: 2097152
-  symlinks: false
-  prepared_answers: false
-  materials_only: true
+demo_fixture:
+  path: samples/garnet_archive_demo
+  purpose: offline_synthetic_verification_only
 
-# Runtime configuration for this skill package.
+packaging_limits:
+  max_utf8_files: 50
+  max_file_bytes: 512000
+  max_total_bytes: 2097152
+  symlinks_allowed: false
+  binary_files_allowed: false

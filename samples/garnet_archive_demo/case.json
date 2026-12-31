@@ -1,0 +1,16 @@
+{
+  "case_id": "GARNET-ARCHIVE-DEMO-2026",
+  "task_instruction": "Curate the synthetic solid-state electrolyte research archive in /input without modifying source files. Normalize filenames, harvest verified Dublin Core metadata and validate ORCID/TriG provenance, deduplicate exact mirrors and prove acyclic preprint-to-formal lineage, quarantine damaged artifacts, materialize organized_library/ with SHA-256 parity, and answer Q1-Q3 with verbatim quotes.",
+  "questions": [
+    "Q1: What are the authoritative 25 C ionic conductivity, activation energy, and Li/electrolyte interfacial resistance reported for Ta-LLZO-1150C in the formal 2025 article?",
+    "Q2: How did conductivity and interfacial resistance improve from the 2024 preprint v1 to the 2025 formal publication, and which sintering modification drove the gain?",
+    "Q3: What ionic conductivity was measured for Na-substituted garnet pellets at -20 C in sodium-metal symmetric cells?"
+  ],
+  "output_contract": {
+    "classified_inventory": "Inventory of all input artifacts with canonical target paths, roles, health states, sha256 prefixes, and Dublin Core metadata.",
+    "dedup_and_version_lineage": "Exact SHA-256 clusters, near-duplicate pairs, directed version edges, Kahn topological order, and dag_acyclic verification.",
+    "quarantine_and_recovery": "Quarantined damaged/empty artifacts with diagnostics and remediation steps (honest [] if zero).",
+    "workorder_answers": "Answers to Q1-Q3 with verbatim quotes or honest insufficient_evidence when out of scope.",
+    "rollback_verification": "Non-destructive copy proof, SHA-256 parity on disk, zero path collisions, input immutability, and idempotency digest."
+  }
+}

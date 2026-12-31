@@ -1,0 +1,8 @@
+Title: Administrative Curation Directive for Garnet Archive
+Year: 2025
+Document Type: administrative_version_note
+
+Directive:
+1. chen_2025_garnet_formal.md supersedes chen_2024_garnet_preprint_v1.md following peer-reviewed sintering verification.
+2. backup/garnet_2025_mirror_copy.md is an accidental duplicate download and must be archived under duplicates/ without mutating /input.
+3. data/llzo_eis_table.csv is the companion electrochemical dataset supporting chen_2025_garnet_formal.md.

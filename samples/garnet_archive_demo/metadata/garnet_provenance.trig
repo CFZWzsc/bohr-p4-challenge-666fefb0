@@ -1,0 +1,27 @@
+@prefix : <http://purl.org/np/RA8k7mN2pQ4rS6tU8vW0xY2zA4bC6dE8fG0hI2jK4lM6n#> .
+@prefix np: <http://www.nanopub.org/nschema#> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+
+:Head {
+  : a np:Nanopublication ;
+    np:hasAssertion :assertion ;
+    np:hasProvenance :provenance ;
+    np:hasPublicationInfo :pubinfo .
+}
+
+:assertion {
+  :Ta_LLZO_1150C dct:title "Mother-Powder Sintering of Ta-Doped Li7La3Zr2O12 Garnet Electrolytes" ;
+    dct:description "Total ionic conductivity 1.42 mS/cm at 25 C; activation energy 0.29 eV; interfacial resistance 14.8 Ohm*cm2." .
+}
+
+:provenance {
+  :assertion prov:wasDerivedFrom <https://doi.org/10.1007/s10008-025-05812-4> ;
+    prov:wasAttributedTo <https://orcid.org/0000-0002-1825-0097> .
+}
+
+:pubinfo {
+  : dct:creator <https://orcid.org/0000-0002-1825-0097> ;
+    dct:created "2025-03-15T00:00:00Z"^^xsd:dateTime .
+}
